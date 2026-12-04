@@ -24,7 +24,7 @@ from open_webui.utils.oauth import (
     decrypt_data,
     encrypt_data,
     get_discovery_urls,
-    get_oauth_client_info_with_dynamic_client_registration,
+    get_oauth_client_info_with_cimd_or_dynamic_client_registration,
     get_oauth_client_info_with_static_credentials,
     recover_oauth_client_metadata,
     resolve_oauth_client_info,
@@ -218,7 +218,7 @@ async def register_oauth_client(
                 oauth_scope=form_data.oauth_scope,
             )
         else:
-            oauth_client_info = await get_oauth_client_info_with_dynamic_client_registration(
+            oauth_client_info = await get_oauth_client_info_with_cimd_or_dynamic_client_registration(
                 request, oauth_client_id, oauth_server_url, oauth_scope=form_data.oauth_scope
             )
         return {

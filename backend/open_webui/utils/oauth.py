@@ -28,6 +28,7 @@ from fastapi import (
 from joserfc.errors import BadSignatureError
 from joserfc.jwk import OctKey
 from joserfc.jws import JWSRegistry
+from mcp.client.auth.utils import is_valid_client_metadata_url, should_use_client_metadata_url
 from mcp.shared.auth import (
     OAuthClientMetadata as MCPOAuthClientMetadata,
 )
@@ -580,9 +581,31 @@ async def _get_oauth_server_metadata(
     ), None
 
 
+def get_client_metadata_url(webui_url: str | None, client_id: str) -> str | None:
+    """Client ID Metadata Document URL for a connection; deliberately never derived from the request host."""
+    if not webui_url:
+        return None
+    url = f'{str(webui_url).rstrip("/")}/oauth/clients/{client_id}/metadata.json'
+    return url if is_valid_client_metadata_url(url) else None
+
+
+def get_client_metadata_document(client_info: OAuthClientInformationFull) -> dict:
+    # Explicit field list: the stored client info also holds secrets and server metadata that must stay private.
+    return {
+        'client_id': client_info.client_id,
+        'client_name': client_info.client_name,
+        'redirect_uris': [str(uri) for uri in client_info.redirect_uris],
+        'grant_types': client_info.grant_types,
+        'response_types': client_info.response_types,
+        'token_endpoint_auth_method': client_info.token_endpoint_auth_method,
+        # The singular field alone is NOT RECOMMENDED by the CIMD draft.
+        'token_endpoint_auth_methods_supported': [client_info.token_endpoint_auth_method],
+    }
+
+
 # TODO: Some OAuth providers require Initial Access Tokens (IATs) for dynamic client registration.
 # This is not currently supported.
-async def get_oauth_client_info_with_dynamic_client_registration(
+async def get_oauth_client_info_with_cimd_or_dynamic_client_registration(
     request,
     client_id: str,
     oauth_server_url: str,
@@ -621,6 +644,18 @@ async def get_oauth_client_info_with_dynamic_client_registration(
         )
         if oauth_client_metadata.scope is None and oauth_server_metadata.scopes_supported is not None:
             oauth_client_metadata.scope = ' '.join(oauth_server_metadata.scopes_supported)
+
+        client_metadata_url = get_client_metadata_url(webui_url, client_id)
+        if should_use_client_metadata_url(oauth_server_metadata, client_metadata_url):
+            log.info('Using client ID metadata document %s instead of dynamic client registration', client_metadata_url)
+            return OAuthClientInformationFull(
+                **oauth_client_metadata.model_dump(exclude={'token_endpoint_auth_method'}),
+                client_id=client_metadata_url,
+                token_endpoint_auth_method='none',
+                issuer=oauth_server_metadata_url,
+                server_metadata=oauth_server_metadata,
+                resource=resource,
+            )
 
         if (
             oauth_server_metadata.token_endpoint_auth_methods_supported
