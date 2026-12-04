@@ -280,7 +280,9 @@ from open_webui.utils.oauth import (
     apply_connection_oauth_options,
     decrypt_data,
     encrypt_data,
-    get_oauth_client_info_with_dynamic_client_registration,
+    get_client_metadata_document,
+    get_client_metadata_url,
+    get_oauth_client_info_with_cimd_or_dynamic_client_registration,
     get_oauth_client_info_with_static_credentials,
     recover_oauth_client_metadata,
     resolve_oauth_client_info,
@@ -2950,7 +2952,7 @@ async def register_client(request, client_id: str) -> bool:
                 oauth_scope=oauth_scope,
             )
         else:
-            oauth_client_info = await get_oauth_client_info_with_dynamic_client_registration(
+            oauth_client_info = await get_oauth_client_info_with_cimd_or_dynamic_client_registration(
                 request,
                 client_id,
                 server_url,
@@ -3055,6 +3057,19 @@ async def oauth_client_callback(
         client_id=client_id,
         response=response,
     )
+
+
+@app.get('/oauth/clients/{client_id}/metadata.json')
+async def oauth_client_metadata_document(client_id: str):
+    if not ENABLE_TOOL_SERVERS:
+        raise HTTPException(status_code=403, detail='Tool servers are disabled')
+
+    client_info = await oauth_client_manager.get_client_info(client_id)
+    webui_url = await Config.get('webui.url')
+    if client_info is None or client_info.client_id != get_client_metadata_url(webui_url, client_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+
+    return get_client_metadata_document(client_info)
 
 
 @app.get('/oauth/{provider}/login')
